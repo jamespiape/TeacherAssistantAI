@@ -1,0 +1,53 @@
+$model = "llama3.2:3b"
+$ErrorActionPreference = "Continue"
+
+function Refresh-Path {
+    $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User") + ";$env:LOCALAPPDATA\Programs\Ollama"
+}
+function Test-Ollama {
+    try { Invoke-RestMethod http://localhost:11434/api/tags -TimeoutSec 2 | Out-Null; $true } catch { $false }
+}
+
+# 1) I-install ang Ollama kung wala pa
+Refresh-Path
+if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
+    Write-Host "Ini-install ang Ollama..." -ForegroundColor Cyan
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        winget install -e --id Ollama.Ollama --accept-package-agreements --accept-source-agreements
+    } else {
+        irm https://ollama.com/install.ps1 | iex
+    }
+    Refresh-Path
+}
+if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
+    Write-Host "Hindi ma-install ang Ollama. I-download ito sa https://ollama.com/download at ulitin ito." -ForegroundColor Red
+    return
+}
+
+# 2) Siguraduhing tumatakbo ang Ollama
+if (-not (Test-Ollama)) {
+    Write-Host "Sinisimulan ang Ollama..." -ForegroundColor Cyan
+    Start-Process ollama -ArgumentList "serve" -WindowStyle Hidden
+    for ($i = 0; $i -lt 30 -and -not (Test-Ollama); $i++) { Start-Sleep 2 }
+}
+if (-not (Test-Ollama)) {
+    Write-Host "Hindi sumasagot ang Ollama. Buksan ang Ollama mula sa Start menu, tapos ulitin ito." -ForegroundColor Red
+    return
+}
+
+# 3) I-download ang model (hanggang 3 tries) at tiyaking nandoon na
+$ok = $false
+for ($try = 1; $try -le 3 -and -not $ok; $try++) {
+    Write-Host "Dina-download ang $model (try $try of 3), mga 2 GB..." -ForegroundColor Cyan
+    ollama pull $model
+    try { $ok = ((Invoke-RestMethod http://localhost:11434/api/tags).models.name -contains $model) } catch { $ok = $false }
+    if (-not $ok) { Start-Sleep 5 }
+}
+
+# 4) Resulta
+ollama list
+if ($ok) {
+    Write-Host "TAPOS NA. Nandito na ang $model. Pwede nang buksan ang Teacher Assistant AI." -ForegroundColor Green
+} else {
+    Write-Host "HINDI na-download ang $model. Tingnan ang internet at ulitin ito." -ForegroundColor Red
+}
